@@ -49,9 +49,9 @@ export default defineEventHandler(async (event) => {
       }
     }
 
-    const streamingLinks = await getStreamingLinks(streamLinks)
+    const streamingLinks = await getStreamingLinks(streamLinks, url)
     const streamingLinksFiltered = streamingLinks.filter(
-      (link): link is string => link !== undefined
+      (link): link is string => link !== undefined,
     )
 
     const eps_links_tv: epsLinksType[] = []
@@ -118,20 +118,41 @@ export default defineEventHandler(async (event) => {
 })
 
 export async function getStreamingLinks(
-  streamLinks: string[]
-): Promise<(string | undefined)[]> {
-  const streamingLinks = []
+  streamLinks: string[],
+  referer: string,
+): Promise<string[]> {
+  const streamingLinks: string[] = []
+  const seen = new Set<string>()
 
-  for (let i = 0; i < streamLinks.length; i++) {
-    const rawRes = await fetch(streamLinks[i])
+  for (const link of streamLinks) {
+    if (seen.has(link)) continue
+    seen.add(link)
 
-    const html = await rawRes.text()
+    try {
+      const res = await axios.get(link, {
+        maxRedirects: 5,
+        timeout: 15000,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+          Accept:
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+          Referer: referer,
+        },
+      })
 
-    const $ = cheerio.load(html)
-
-    const streamLink = $(".gmr-embed-responsive > iframe").attr("src")
-
-    streamingLinks.push(streamLink)
+      const $ = cheerio.load(res.data)
+      const iframeSrc = $(".gmr-embed-responsive > iframe").attr("src")?.trim()
+      if (iframeSrc) streamingLinks.push(iframeSrc)
+    } catch (err: any) {
+      console.error("[player fetch error]", {
+        link,
+        status: err?.response?.status,
+        location: err?.response?.headers?.location,
+        code: err?.code,
+      })
+    }
   }
 
   return streamingLinks

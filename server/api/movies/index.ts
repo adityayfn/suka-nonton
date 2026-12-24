@@ -4,23 +4,19 @@ import { MoviesType } from "~/types"
 import { siteConfig } from "~/utils/siteConfig"
 
 export default defineEventHandler(async (event) => {
-  const baseUrl = siteConfig.scrapUrl
+  const baseUrl = siteConfig.scrapUrl.replace(/\/+$/, "")
+  const queryParams = getQuery(event)
 
-  const newUrl = new URL(event.req.url ?? "unknown url", baseUrl)
-
-  const page = Number(newUrl.searchParams.get("page")) || 1
-  const category = newUrl.searchParams.get("genre")
-  const query = newUrl.searchParams.get("q") ?? ""
+  const page = Math.max(1, Number(queryParams.page) || 1)
+  const category =
+    typeof queryParams.genre === "string" ? queryParams.genre : ""
+  const searchQuery = typeof queryParams.q === "string" ? queryParams.q : ""
 
   let scrapUrl = baseUrl
 
-  if (page > 1 || query) {
-    scrapUrl = `${baseUrl}/page/${page}/?s=${query}&search=advanced`
-  }
-
   if (category) {
     const params = new URLSearchParams({
-      s: "",
+      s: searchQuery,
       search: "advanced",
       post_type: "",
       index: "",
@@ -30,42 +26,55 @@ export default defineEventHandler(async (event) => {
       country: "",
       quality: "",
     })
-    if (page >= 1) scrapUrl = `${baseUrl}/page/${page}?${params.toString()}`
-    else scrapUrl = `${baseUrl}?${params.toString()}`
+    scrapUrl =
+      page > 1
+        ? `${baseUrl}/page/${page}/?${params.toString()}`
+        : `${baseUrl}/?${params.toString()}`
+  } else if (page > 1 || searchQuery) {
+    const params = new URLSearchParams({
+      s: searchQuery,
+      search: "advanced",
+    })
+    scrapUrl =
+      page > 1
+        ? `${baseUrl}/page/${page}/?${params.toString()}`
+        : `${baseUrl}/?${params.toString()}`
   }
 
   const movies: MoviesType[] = []
 
   try {
     const res = await axios.get(scrapUrl, {
+      maxRedirects: 8,
+      timeout: 15000,
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
-        Accept: "text/html,application/xhtml+xml",
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        Accept:
+          "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+        Referer: `${baseUrl}/`,
       },
     })
 
     const $ = cheerio.load(res.data)
-
     const movieEl = $("article.item-infinite")
 
     let lastPage = 0
-    const pagination = $(".pagination")
-
-    pagination.each((index, element) => {
+    $(".pagination").each((_, element) => {
       $(element).find("a.next.page-numbers").remove()
-
-      lastPage = Number($(element).find("a.page-numbers").last().text())
+      const text = $(element).find("a.page-numbers").last().text().trim()
+      const parsed = Number(text)
+      if (!Number.isNaN(parsed) && parsed > 0) lastPage = parsed
     })
 
-    movieEl.each((index: number, element: any) => {
+    movieEl.each((_, element) => {
+      const linkEl = $(element).find(".entry-title > a")
+      const href = linkEl.attr("href") ?? ""
+
       movies.push({
-        title: $(element).find(".entry-title > a").text(),
-        movieId:
-          $(element)
-            .find(".entry-title > a")
-            .attr("href")
-            ?.replace(baseUrl, "") ?? "movieId not found",
+        title: linkEl.text().trim(),
+        movieId: href ? href.replace(baseUrl, "") : "movieId not found",
         thumbnail_url:
           $(element).find(".attachment-medium").attr("src") ??
           "thumbnail_url doesn't exist",
@@ -78,7 +87,23 @@ export default defineEventHandler(async (event) => {
     })
 
     return { movies, page, lastPage }
-  } catch (error) {
-    return error
+  } catch (error: any) {
+    const redirectLocation = error?.response?.headers?.location
+    const finalUrl = error?.request?.res?.responseUrl
+
+    console.error("[scraper error]", {
+      scrapUrl,
+      code: error?.code,
+      status: error?.response?.status,
+      redirectLocation,
+      finalUrl,
+      message: error?.message,
+    })
+
+    throw createError({
+      statusCode: error?.response?.status || 500,
+      statusMessage: error?.message || "Gagal mengambil data film",
+      data: { scrapUrl, redirectLocation, finalUrl },
+    })
   }
 })
