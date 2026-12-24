@@ -8,21 +8,6 @@ export default defineNuxtConfig({
     transpile: ["vuetify", "node-fetch-native"],
   },
 
-  vite: {
-    css: {
-      preprocessorOptions: {
-        scss: {
-          api: "modern-compiler",
-          silenceDeprecations: ["import", "global-builtin"],
-        },
-        sass: {
-          api: "modern-compiler",
-          silenceDeprecations: ["import", "global-builtin"],
-        },
-      },
-    },
-  },
-
   nitro: {
     prerender: {
       routes: ["/category", "/explore"],
