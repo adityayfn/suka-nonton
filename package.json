@@ -20,7 +20,5 @@
     "cheerio": "1.0.0-rc.12",
     "node-fetch-native": "^1.6.4"
   },
-  {
   "packageManager": "pnpm@12.11.2"
-}
 }
