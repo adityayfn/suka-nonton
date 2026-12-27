@@ -1,119 +1,143 @@
-import { siteConfig } from "~/utils/siteConfig"
 import * as cheerio from "cheerio"
 import axios from "axios"
 import { removeSeparator } from "~/utils/helper"
-import { epsLinksType, MovieDetailType, TvDetailType } from "~/types"
+import type { epsLinksType, MovieDetailType, TvDetailType } from "~/types"
 
 export default defineEventHandler(async (event) => {
-  const baseUrl = siteConfig.scrapUrl
+  const config = useRuntimeConfig(event)
 
-  const params = event.context.params?.movie.split("/")
-
-  let url = baseUrl
-  console.log(url)
-
-  if (params!.length < 2) {
-    url = `${baseUrl}/${params![0]}`
-  } else {
-    url = `${baseUrl}/${params![0]}/${params![1]}`
+  const checkRes = await fetch(config.checkUrl)
+  if (!checkRes.ok) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: `Gagal mengambil mirror dari checkUrl (HTTP ${checkRes.status})`,
+    })
   }
+
+  const checkHtml = await checkRes.text()
+  const $check = cheerio.load(checkHtml)
+  const targetUrl = $check("center > a").attr("href")?.trim()
+
+  if (!targetUrl) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: "Target URL mirror tidak ditemukan",
+    })
+  }
+
+  const baseUrl = targetUrl.replace(/\/+$/, "")
+  const rawMovieParam = event.context.params?.movie ?? ""
+  const params = rawMovieParam.split("/").filter(Boolean)
+
+  if (params.length === 0) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "Parameter movie wajib diisi",
+    })
+  }
+
+  const url =
+    params.length < 2
+      ? `${baseUrl}/${params[0]}`
+      : `${baseUrl}/${params[0]}/${params[1]}`
 
   const movieDetail: MovieDetailType[] = []
   const tvDetail: TvDetailType[] = []
-  const dataMovie: { [key: string]: string } = {}
+  const dataMovie: Record<string, string> = {}
 
   try {
+    console.log("[tv-eps] target url:", url)
     const res = await axios.get(url, {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.9",
-        Referer: siteConfig.scrapUrl,
+        Referer: `${baseUrl}/`,
       },
       timeout: 20000,
     })
 
     const $ = cheerio.load(res.data)
 
+    const tabCount = $("ul.muvipro-player-tabs li").length
     const streamLinks: string[] = []
-
-    const numOfStreamLinks = $("ul.muvipro-player-tabs li a")
-      .text()
-      .split(" ")
-      .at(-1)
-
-    if (numOfStreamLinks) {
-      for (let i = 1; i <= parseInt(numOfStreamLinks); i++) {
-        streamLinks.push(`${url}/?player=${i}`)
-      }
+    for (let i = 1; i <= tabCount; i++) {
+      streamLinks.push(`${url}/?player=${i}`)
     }
 
     const streamingLinks = await getStreamingLinks(streamLinks, url)
-    const streamingLinksFiltered = streamingLinks.filter(
-      (link): link is string => link !== undefined,
-    )
+    const streamingLinksFiltered = streamingLinks.filter(Boolean)
 
     const eps_links_tv: epsLinksType[] = []
     $(".gmr-listseries a").each((i, el) => {
-      if (i !== 0) {
-        let link = $(el).attr("href")
+      if (i === 0) return
+      const href = $(el).attr("href")?.trim()
+      const tvId = href
+        ? (() => {
+            try {
+              return new URL(href, baseUrl).pathname
+            } catch {
+              return href.replace(baseUrl, "")
+            }
+          })()
+        : "tvId not found"
 
-        eps_links_tv.push({
-          title: $(el).text(),
-          tvId: link?.replace(siteConfig.scrapUrl, "") ?? "tvId not found",
-        })
-      }
+      eps_links_tv.push({
+        title: $(el).text().trim(),
+        tvId,
+      })
     })
 
-    $("#main").each((index: number, element: any) => {
-      $(element)
-        .find(".gmr-moviedata")
-        .each((i, ec) => {
-          // ec = element child
-          const textLine = removeSeparator($(ec).text())[0]
-            .toLowerCase()
-            .replace(" ", "_")
-          const textValue = removeSeparator($(ec).text())[1].toLowerCase()
-
-          dataMovie[textLine] = textValue
-        })
-
-      if (params![0] !== "tv") {
-        movieDetail.push({
-          title: $(element).find("h1.entry-title").text(),
-          description: $(element).find("div.entry-content p").text(),
-          create_at: dataMovie.posted_on ?? "-",
-          tagline: dataMovie.tagline ?? "-",
-          rating: dataMovie.rate ?? "-",
-          genre: dataMovie.genre ?? "-",
-          duration: dataMovie.duration,
-          release_date: dataMovie.year ?? "-",
-          language: dataMovie.language ?? "-",
-          director: dataMovie.by ?? "-",
-          streamingLinks: streamingLinksFiltered,
-        })
-      } else {
-        tvDetail.push({
-          title: $(element).find("h1.entry-title").text(),
-          trailer:
-            $(element).find(".gmr-embed-responsive iframe").attr("src") ??
-            "trailer not found",
-          description: $(element).find("div.entry-content p").text(),
-          create_at: dataMovie.posted_on ?? "",
-          director: dataMovie.by,
-          genre: dataMovie.genre ?? "",
-          release_date: dataMovie.release ?? "",
-          number_of_eps: dataMovie.number_of_episode,
-          eps_links: eps_links_tv,
-        })
-      }
+    const mainEl = $("#main").first()
+    mainEl.find(".gmr-moviedata").each((_, ec) => {
+      const [rawKey, rawVal] = removeSeparator($(ec).text())
+      if (!rawKey || !rawVal) return
+      const key = rawKey.trim().toLowerCase().replace(/\s+/g, "_")
+      dataMovie[key] = rawVal.trim().toLowerCase()
     })
-    const data = params![0] !== "tv" ? movieDetail : tvDetail
 
-    return data
-  } catch (error) {
-    return error
+    if (params[0] !== "tv") {
+      movieDetail.push({
+        title: mainEl.find("h1.entry-title").text().trim(),
+        description: mainEl.find("div.entry-content p").text().trim(),
+        create_at: dataMovie.posted_on ?? "-",
+        tagline: dataMovie.tagline ?? "-",
+        rating: dataMovie.rate ?? "-",
+        genre: dataMovie.genre ?? "-",
+        duration: dataMovie.duration,
+        release_date: dataMovie.year ?? "-",
+        language: dataMovie.language ?? "-",
+        director: dataMovie.by ?? "-",
+        streamingLinks: streamingLinksFiltered,
+      })
+      return movieDetail
+    }
+
+    tvDetail.push({
+      title: mainEl.find("h1.entry-title").text().trim(),
+      trailer:
+        mainEl.find(".gmr-embed-responsive iframe").attr("src") ??
+        "trailer not found",
+      description: mainEl.find("div.entry-content p").text().trim(),
+      create_at: dataMovie.posted_on ?? "",
+      director: dataMovie.by,
+      genre: dataMovie.genre ?? "",
+      release_date: dataMovie.release ?? dataMovie.year ?? "",
+      number_of_eps: dataMovie.number_of_episode,
+      eps_links: eps_links_tv,
+    })
+    return tvDetail
+  } catch (error: any) {
+    console.error("[movie detail error]", {
+      url,
+      code: error?.code,
+      message: error?.message,
+    })
+    throw createError({
+      statusCode: error?.response?.status ?? 502,
+      statusMessage: error?.message ?? "Gagal mengambil detail dari upstream",
+    })
   }
 })
 

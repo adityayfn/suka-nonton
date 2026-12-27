@@ -26,15 +26,15 @@
               $vuetify.display.sm
                 ? '600'
                 : $vuetify.display.mdAndUp
-                ? '800'
-                : '300'
+                  ? '800'
+                  : '300'
             "
             :height="
               $vuetify.display.sm
                 ? '300'
                 : $vuetify.display.mdAndUp
-                ? '400'
-                : '200'
+                  ? '400'
+                  : '200'
             "
           ></iframe>
         </div>
@@ -81,10 +81,15 @@ const fetchSeries = async () => {
   const params1 = route.params.tv[1]
   const query = route.query.player
 
+  console.log("params0", params0)
+  console.log("params1", params1)
+
   try {
     const res: SeriesType = await $fetch(
-      `/api/tv/${params0}/${params1}?player=${query}`
+      `/api/tv/${params0}/${params1}?player=${query}`,
     )
+
+    console.log(res)
 
     series.value = res
     streamingLink.value = res.streaming_links as string

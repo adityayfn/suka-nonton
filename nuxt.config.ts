@@ -15,6 +15,8 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
+    checkUrl: process.env.CHECK_URL,
+
     public: {
       baseUrl: "http://localhost:3000",
     },

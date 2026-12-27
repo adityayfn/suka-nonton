@@ -26,15 +26,15 @@
               $vuetify.display.sm
                 ? '600'
                 : $vuetify.display.mdAndUp
-                ? '800'
-                : '300'
+                  ? '800'
+                  : '300'
             "
             :height="
               $vuetify.display.sm
                 ? '300'
                 : $vuetify.display.mdAndUp
-                ? '400'
-                : '200'
+                  ? '400'
+                  : '200'
             "
           ></iframe>
         </div>
@@ -46,7 +46,7 @@
               <v-btn
                 @click="
                   chooseEps(
-                    `${link.tvId.replace(/\/$/, '')}?player=${index + 1}`
+                    `${link.tvId.replace(/\/$/, '')}?player=${index + 1}`,
                   )
                 "
                 color="#ff0000"
@@ -96,7 +96,7 @@ const loading = ref(true)
 const fetchDetail = async () => {
   if (id.value.length > 2) {
     const res: TvDetailType[] = await $fetch(
-      `/api/movies/detail/${id.value[0]}/${id.value[1]}`
+      `/api/movies/detail/${id.value[0]}/${id.value[1]}`,
     )
     if (!res) {
       return "Series not found"
@@ -104,10 +104,11 @@ const fetchDetail = async () => {
 
     type.value = "tv"
     detail.value = [res[0]]
+    console.log(res[0])
     streamingLinkActive.value = detail.value[0].trailer || ""
   } else {
     const res: MovieDetailType[] = await $fetch(
-      `/api/movies/detail/${id.value[0]}`
+      `/api/movies/detail/${id.value[0]}`,
     )
 
     if (!res) {

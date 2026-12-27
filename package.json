@@ -11,6 +11,7 @@
   "devDependencies": {
     "@mdi/font": "^7.4.47",
     "@nuxt/devtools": "latest",
+    "@types/node": "^26.6.12",
     "axios": "^1.7.4",
     "nuxt": "^3.12.4",
     "sass": "^1.77.8",

@@ -4,7 +4,16 @@ import { MoviesType } from "~/types"
 import { siteConfig } from "~/utils/siteConfig"
 
 export default defineEventHandler(async (event) => {
-  const baseUrl = siteConfig.scrapUrl.replace(/\/+$/, "")
+  const config = useRuntimeConfig()
+
+  const res = await fetch(config.checkUrl)
+  const html = await res.text()
+  const $ = cheerio.load(html)
+
+  const targetUrl = $("center > a").attr("href")
+
+  const baseUrl = targetUrl!.replace(/\/+$/, "")
+
   const queryParams = getQuery(event)
 
   const page = Math.max(1, Number(queryParams.page) || 1)
